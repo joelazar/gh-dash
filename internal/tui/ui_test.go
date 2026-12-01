@@ -696,6 +696,47 @@ func TestNavigationKeysWithNilSection(t *testing.T) {
 	}
 }
 
+func TestSearchKey_SearchesHelpWhileHelpIsOpen(t *testing.T) {
+	zone.NewGlobal()
+	cfg, err := config.ParseConfig(config.Location{
+		ConfigFlag:       "../config/testdata/test-config.yml",
+		SkipGlobalConfig: true,
+	})
+	require.NoError(t, err)
+
+	ctx := &context.ProgramContext{Config: &cfg, View: config.IssuesView}
+	ctx.Theme = theme.ParseTheme(ctx.Config)
+	ctx.Styles = context.InitStyles(ctx.Theme)
+
+	sidebarModel := sidebar.NewModel()
+	sidebarModel.UpdateProgramContext(ctx)
+
+	m := Model{
+		ctx:          ctx,
+		keys:         keys.Keys,
+		footer:       footer.NewModel(ctx),
+		prView:       prview.NewModel(ctx),
+		issueSidebar: issueview.NewModel(ctx),
+		sidebar:      sidebarModel,
+		tabs:         tabs.NewModel(ctx),
+	}
+	press := func(text string) {
+		m.Update(tea.KeyPressMsg{Code: rune(text[0]), Text: text})
+	}
+
+	press("/")
+	require.False(t, m.footer.IsSearchFocused(), "help is closed")
+
+	press("?")
+	press("/")
+	require.True(t, m.footer.IsSearchFocused())
+
+	// Keys go to the help search input instead of triggering bindings.
+	press("?")
+	require.True(t, m.footer.ShowAll)
+	require.True(t, m.footer.IsSearchFocused())
+}
+
 // executeCommandTemplate mimics the template execution logic from runCustomCommand
 // to allow testing template variable substitution without executing shell commands.
 func executeCommandTemplate(

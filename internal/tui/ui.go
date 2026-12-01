@@ -214,6 +214,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 
+		if m.footer.IsSearchFocused() {
+			cmd = m.footer.UpdateSearch(msg)
+			m.syncMainContentDimensions()
+			return m, cmd
+		}
+
 		if m.repoPicker.IsOpen() {
 			cmd, repo := m.repoPicker.Update(msg)
 			if repo != nil {
@@ -360,13 +366,18 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.ClearScreen
 
 		case key.Matches(msg, m.keys.Search):
+			if m.footer.ShowAll {
+				cmd = m.footer.StartSearch()
+				m.syncMainContentDimensions()
+				return m, cmd
+			}
 			if currSection != nil {
 				cmd = currSection.SetIsSearching(true)
 				return m, cmd
 			}
 
 		case key.Matches(msg, m.keys.Help):
-			m.footer.ShowAll = !m.footer.ShowAll
+			m.footer.ToggleHelp()
 			m.syncMainContentDimensions()
 
 		case key.Matches(msg, m.keys.CopyNumber):

@@ -5,7 +5,9 @@ import (
 	"path"
 	"strings"
 
-	bbHelp "charm.land/bubbles/v2/help"
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/compat"
 	zone "github.com/lrstanley/bubblezone/v2"
@@ -18,28 +20,49 @@ import (
 	"github.com/dlvhdr/gh-dash/v4/internal/utils"
 )
 
-const viewSeparator = " │ "
+const (
+	viewSeparator    = " │ "
+	helpColSeparator = "    "
+	helpEllipsis     = "…"
+)
 
 type Model struct {
 	ctx             *context.ProgramContext
 	leftSection     *string
 	rightSection    *string
-	help            bbHelp.Model
+	width           int
+	helpSearch      textinput.Model
+	searching       bool
 	ShowAll         bool
 	ShowConfirmQuit bool
 }
 
 func NewModel(ctx *context.ProgramContext) Model {
-	help := bbHelp.New()
-	help.ShowAll = true
-	help.Styles = ctx.Styles.Help.BubbleStyles
 	l := ""
 	r := ""
+	ti := textinput.New()
+	ti.Prompt = "/ "
+	ti.Placeholder = "search keys"
+	ti.SetStyles(helpSearchStyles(ctx))
 	return Model{
 		ctx:          ctx,
-		help:         help,
+		helpSearch:   ti,
 		leftSection:  &l,
 		rightSection: &r,
+	}
+}
+
+func helpSearchStyles(ctx *context.ProgramContext) textinput.Styles {
+	state := textinput.StyleState{
+		Placeholder: lipgloss.NewStyle().Foreground(ctx.Theme.FaintText),
+		Prompt:      lipgloss.NewStyle().Foreground(ctx.Theme.SecondaryText),
+		Text:        lipgloss.NewStyle().Foreground(ctx.Theme.PrimaryText),
+	}
+	return textinput.Styles{
+		Focused: state,
+		Blurred: state,
+		// Blink messages are not routed to the footer, so a blinking cursor would freeze.
+		Cursor: textinput.CursorStyle{Color: ctx.Theme.FaintText, Shape: tea.CursorBar},
 	}
 }
 
@@ -90,13 +113,163 @@ func (m Model) View() string {
 				rightSection, donationIndicator, helpIndicator))
 	}
 
-	if m.ShowAll {
-		keymap := keys.CreateKeyMapForView(m.ctx.View)
-		fullHelp := m.help.View(keymap)
-		return lipgloss.JoinVertical(lipgloss.Top, footer, fullHelp)
+	if !m.ShowAll {
+		return footer
 	}
 
-	return footer
+	fullHelp, matches, hidden := m.renderFullHelp(
+		keys.CreateKeyMapForView(m.ctx.View).FullHelp(),
+	)
+	if m.searching || m.helpSearch.Value() != "" {
+		return lipgloss.JoinVertical(lipgloss.Left,
+			footer, m.renderSearchLine(matches, hidden), fullHelp)
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, footer, fullHelp)
+}
+
+// ToggleHelp opens or closes the full help, dropping any help search state.
+func (m *Model) ToggleHelp() {
+	m.ShowAll = !m.ShowAll
+	m.searching = false
+	m.helpSearch.Blur()
+	m.helpSearch.Reset()
+}
+
+func (m Model) IsSearchFocused() bool {
+	return m.searching
+}
+
+func (m *Model) StartSearch() tea.Cmd {
+	m.searching = true
+	return m.helpSearch.Focus()
+}
+
+// UpdateSearch handles a key while the help search input is focused.
+// Esc drops the query; Enter keeps it so the highlights stay while navigating.
+func (m *Model) UpdateSearch(msg tea.KeyMsg) tea.Cmd {
+	switch msg.String() {
+	case "esc", "ctrl+c":
+		m.helpSearch.Reset()
+		fallthrough
+	case "enter":
+		m.searching = false
+		m.helpSearch.Blur()
+		return nil
+	}
+	var cmd tea.Cmd
+	m.helpSearch, cmd = m.helpSearch.Update(msg)
+	return cmd
+}
+
+func (m Model) renderSearchLine(matches, hidden int) string {
+	line := m.helpSearch.View()
+	if m.helpSearch.Value() == "" {
+		return line
+	}
+	count := fmt.Sprintf("%d matches", matches)
+	if matches == 1 {
+		count = "1 match"
+	}
+	if hidden > 0 {
+		count += fmt.Sprintf(" (%d hidden)", hidden)
+	}
+	return line + "  " + lipgloss.NewStyle().Foreground(m.ctx.Theme.FaintText).Render(count)
+}
+
+// renderFullHelp lays out binding groups as columns like bubbles' help.FullHelpView,
+// styling each row by whether it matches the help search query. Columns that do not
+// fit the width are dropped; their matches are reported as hidden.
+func (m Model) renderFullHelp(groups [][]key.Binding) (view string, matches, hidden int) {
+	styles := m.ctx.Styles.Help.BubbleStyles
+	query := strings.ToLower(m.helpSearch.Value())
+	matchDesc := styles.FullDesc.Foreground(m.ctx.Theme.PrimaryText)
+	dim := lipgloss.NewStyle().Foreground(m.ctx.Theme.FaintText)
+	hl := lipgloss.NewStyle().Foreground(m.ctx.Theme.WarningText).Bold(true)
+
+	var out []string
+	totalWidth := 0
+	truncated := false
+	for _, group := range groups {
+		var keyLines, descLines []string
+		colMatches := 0
+		for _, kb := range group {
+			if !kb.Enabled() {
+				continue
+			}
+			k, d := kb.Help().Key, kb.Help().Desc
+			switch {
+			case query == "":
+				keyLines = append(keyLines, styles.FullKey.Render(k))
+				descLines = append(descLines, styles.FullDesc.Render(d))
+			case strings.Contains(strings.ToLower(k), query) ||
+				strings.Contains(strings.ToLower(d), query):
+				colMatches++
+				keyLines = append(keyLines, highlight(k, query, styles.FullKey, hl))
+				descLines = append(descLines, highlight(d, query, matchDesc, hl))
+			default:
+				keyLines = append(keyLines, dim.Render(k))
+				descLines = append(descLines, dim.Render(d))
+			}
+		}
+		matches += colMatches
+		if len(keyLines) == 0 {
+			continue
+		}
+		if truncated {
+			hidden += colMatches
+			continue
+		}
+
+		sep := ""
+		if totalWidth > 0 {
+			sep = styles.FullSeparator.Inline(true).Render(helpColSeparator)
+		}
+		col := lipgloss.JoinHorizontal(lipgloss.Top,
+			sep,
+			strings.Join(keyLines, "\n"),
+			" ",
+			strings.Join(descLines, "\n"),
+		)
+		w := lipgloss.Width(col)
+		if m.width > 0 && totalWidth+w > m.width {
+			truncated = true
+			hidden += colMatches
+			tail := " " + styles.Ellipsis.Inline(true).Render(helpEllipsis)
+			if totalWidth+lipgloss.Width(tail) < m.width {
+				out = append(out, tail)
+			}
+			continue
+		}
+		totalWidth += w
+		out = append(out, col)
+	}
+
+	return lipgloss.JoinHorizontal(lipgloss.Top, out...), matches, hidden
+}
+
+// highlight renders each case-insensitive occurrence of lowerQuery in s with hl,
+// and the rest with base.
+func highlight(s, lowerQuery string, base, hl lipgloss.Style) string {
+	lower := strings.ToLower(s)
+	if len(lower) != len(s) {
+		// Lowercasing shifted byte offsets; highlight everything rather than misalign.
+		return hl.Render(s)
+	}
+	var b strings.Builder
+	for s != "" {
+		i := strings.Index(lower, lowerQuery)
+		if i < 0 {
+			b.WriteString(base.Render(s))
+			break
+		}
+		if i > 0 {
+			b.WriteString(base.Render(s[:i]))
+		}
+		end := i + len(lowerQuery)
+		b.WriteString(hl.Render(s[i:end]))
+		s, lower = s[end:], lower[end:]
+	}
+	return b.String()
 }
 
 func (m *Model) SetShowConfirmQuit(val bool) {
@@ -104,12 +277,12 @@ func (m *Model) SetShowConfirmQuit(val bool) {
 }
 
 func (m *Model) SetWidth(width int) {
-	m.help.SetWidth(width)
+	m.width = width
 }
 
 func (m *Model) UpdateProgramContext(ctx *context.ProgramContext) {
 	m.ctx = ctx
-	m.help.Styles = ctx.Styles.Help.BubbleStyles
+	m.helpSearch.SetStyles(helpSearchStyles(ctx))
 }
 
 func (m *Model) renderViewButton(view config.ViewType) string {
