@@ -50,6 +50,7 @@ type KeyMap struct {
 	NewSection            key.Binding
 	RemoveSection         key.Binding
 	SwitchRepo            key.Binding
+	CommandPalette        key.Binding
 	Help                  key.Binding
 	Quit                  key.Binding
 }
@@ -136,6 +137,7 @@ func (k KeyMap) AppKeys() []key.Binding {
 		k.NewSection,
 		k.RemoveSection,
 		k.SwitchRepo,
+		k.CommandPalette,
 	}
 }
 
@@ -219,6 +221,10 @@ var Keys = &KeyMap{
 	SwitchRepo: key.NewBinding(
 		key.WithKeys("ctrl+o"),
 		key.WithHelp("ctrl+o", "switch repo"),
+	),
+	CommandPalette: key.NewBinding(
+		key.WithKeys("ctrl+k"),
+		key.WithHelp("ctrl+k", "command palette"),
 	),
 	CopyUrl: key.NewBinding(
 		key.WithKeys("Y"),
@@ -343,6 +349,8 @@ func rebindUniversal(universal []config.Keybinding) error {
 			key = &Keys.NewSection
 		case "switchRepo":
 			key = &Keys.SwitchRepo
+		case "commandPalette":
+			key = &Keys.CommandPalette
 		case "help":
 			key = &Keys.Help
 		case "quit":

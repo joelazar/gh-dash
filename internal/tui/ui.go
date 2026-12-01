@@ -35,6 +35,7 @@ import (
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/notificationrow"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/notificationssection"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/notificationview"
+	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/picker"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/prrow"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/prssection"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/prview"
@@ -58,7 +59,8 @@ type Model struct {
 	issueSidebar     issueview.Model
 	branchSidebar    branchsidebar.Model
 	notificationView notificationview.Model
-	repoPicker       repopicker.Model
+	repoPicker       picker.Model[repopicker.Repo]
+	commandPalette   picker.Model[key.Binding]
 	currSectionId    int
 	footer           footer.Model
 	repo             section.Section
@@ -123,7 +125,10 @@ func NewModel(location config.Location, repos Repositories) Model {
 	m.branchSidebar = branchsidebar.NewModel(m.ctx)
 	m.notificationView = notificationview.NewModel(m.ctx)
 	m.tabs = tabs.NewModel(m.ctx)
-	m.repoPicker = repopicker.NewModel(m.ctx)
+	m.repoPicker = picker.New[repopicker.Repo](
+		m.ctx, "Switch repo", "type to filter repos", "no matching repos")
+	m.commandPalette = picker.New[key.Binding](
+		m.ctx, "Commands", "type to filter commands", "no matching commands")
 
 	return m
 }
@@ -229,6 +234,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 
+		if m.commandPalette.IsOpen() {
+			cmd, b := m.commandPalette.Update(msg)
+			if b != nil {
+				cmd = runBinding(*b)
+			}
+			return m, cmd
+		}
+
 		if m.prView.IsTextInputBoxFocused() {
 			m.prView, cmd = m.prView.Update(msg)
 			m.syncSidebar()
@@ -280,7 +293,21 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.mode = ModeSection
 
 		case key.Matches(msg, m.keys.SwitchRepo):
-			return m, m.repoPicker.Open(repopicker.ListLocalRepos(m.ctx.Config.RepoPaths))
+			current := ""
+			if m.ctx.HasGHRepo() {
+				current = m.ctx.GHRepo.Owner + "/" + m.ctx.GHRepo.Name
+			}
+			repos := repopicker.ListLocalRepos(m.ctx.Config.RepoPaths)
+			return m, m.repoPicker.Open(repopicker.Items(repos, current))
+
+		case key.Matches(msg, m.keys.CommandPalette):
+			var items []picker.Item[key.Binding]
+			for _, b := range keys.CommandPaletteBindings(m.ctx.View) {
+				items = append(items, picker.Item[key.Binding]{
+					Label: b.Help().Desc, Hint: b.Help().Key, Value: b,
+				})
+			}
+			return m, m.commandPalette.Open(items)
 
 		case key.Matches(msg, m.keys.PrevSection):
 			prevSection := m.getSectionAt(m.getPrevSectionId())
@@ -1067,10 +1094,13 @@ func (m *Model) View() tea.View {
 		layers = append(layers, lipgloss.NewLayer(issueCmp).X(previewPos.X+3).Y(y))
 	}
 
-	if picker := m.repoPicker.View(); picker != "" {
-		x := max(0, (m.ctx.ScreenWidth-lipgloss.Width(picker))/2)
-		y := max(0, (m.ctx.ScreenHeight-lipgloss.Height(picker))/3)
-		layers = append(layers, lipgloss.NewLayer(picker).X(x).Y(y).Z(1))
+	for _, popup := range []string{m.repoPicker.View(), m.commandPalette.View()} {
+		if popup == "" {
+			continue
+		}
+		x := max(0, (m.ctx.ScreenWidth-lipgloss.Width(popup))/2)
+		y := max(0, (m.ctx.ScreenHeight-lipgloss.Height(popup))/3)
+		layers = append(layers, lipgloss.NewLayer(popup).X(x).Y(y).Z(1))
 	}
 
 	comp := lipgloss.NewCompositor(layers...)
@@ -1995,6 +2025,20 @@ func (m *Model) switchRepo(repo repopicker.Repo) tea.Cmd {
 	fetchCmd := m.fetchAllViewSections()
 	m.updateTabs()
 	return tea.Batch(fetchCmd, m.onViewedRowChanged())
+}
+
+// runBinding replays b's key presses through the program loop, as if they were typed.
+func runBinding(b key.Binding) tea.Cmd {
+	var cmds []tea.Cmd
+	for _, k := range keys.Sequence(b) {
+		msg, ok := keys.KeyPress(k)
+		if !ok {
+			log.Warn("Command palette cannot replay key", "key", k)
+			return nil
+		}
+		cmds = append(cmds, func() tea.Msg { return msg })
+	}
+	return tea.Sequence(cmds...)
 }
 
 func (m *Model) initSections() {

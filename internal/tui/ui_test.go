@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"text/template"
 	"time"
 
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
@@ -27,6 +29,7 @@ import (
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/notificationrow"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/notificationssection"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/notificationview"
+	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/picker"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/prrow"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/prssection"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/prview"
@@ -697,7 +700,9 @@ func TestNavigationKeysWithNilSection(t *testing.T) {
 	}
 }
 
-func TestSearchKey_SearchesHelpWhileHelpIsOpen(t *testing.T) {
+// newPRTestModel builds a model on a 200x40 screen with one empty PR section.
+func newPRTestModel(t *testing.T) Model {
+	t.Helper()
 	zone.NewGlobal()
 	zone.SetEnabled(false)
 	cfg, err := config.ParseConfig(config.Location{
@@ -729,11 +734,18 @@ func TestSearchKey_SearchesHelpWhileHelpIsOpen(t *testing.T) {
 		issueSidebar:     issueview.NewModel(ctx),
 		branchSidebar:    branchsidebar.NewModel(ctx),
 		notificationView: notificationview.NewModel(ctx),
+		commandPalette:   picker.New[key.Binding](ctx, "Commands", "", "none"),
 	}
 	m.sidebar.IsOpen = false
 	m.footer.SetWidth(ctx.ScreenWidth)
 	m.syncMainContentDimensions()
 	m.syncProgramContext()
+	return m
+}
+
+func TestSearchKey_SearchesHelpWhileHelpIsOpen(t *testing.T) {
+	m := newPRTestModel(t)
+	ctx := m.ctx
 
 	pressKey := func(msg tea.KeyPressMsg) {
 		m.Update(msg)
@@ -754,6 +766,40 @@ func TestSearchKey_SearchesHelpWhileHelpIsOpen(t *testing.T) {
 	press("?")
 	require.True(t, m.footer.ShowAll)
 	require.True(t, m.footer.IsSearchFocused())
+}
+
+func TestCommandPalette_RunsChosenCommand(t *testing.T) {
+	m := newPRTestModel(t)
+	// run feeds msgs back like the program loop, flattening tea.Sequence.
+	var run func(cmd tea.Cmd)
+	run = func(cmd tea.Cmd) {
+		if cmd == nil {
+			return
+		}
+		msg := cmd()
+		if v := reflect.ValueOf(msg); v.Kind() == reflect.Slice {
+			for i := range v.Len() {
+				run(v.Index(i).Interface().(tea.Cmd))
+			}
+			return
+		}
+		if kp, ok := msg.(tea.KeyPressMsg); ok {
+			_, next := m.Update(kp)
+			run(next)
+		}
+	}
+
+	m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	require.True(t, m.commandPalette.IsOpen())
+	for _, r := range "toggle preview" {
+		m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	require.False(t, m.commandPalette.IsOpen())
+	require.False(t, m.sidebar.IsOpen)
+
+	run(cmd)
+	require.True(t, m.sidebar.IsOpen, "toggle preview ran")
 }
 
 // executeCommandTemplate mimics the template execution logic from runCustomCommand
