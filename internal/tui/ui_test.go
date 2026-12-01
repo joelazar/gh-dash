@@ -10,6 +10,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	// "charm.land/x/exp/teatest"
 
@@ -698,34 +699,52 @@ func TestNavigationKeysWithNilSection(t *testing.T) {
 
 func TestSearchKey_SearchesHelpWhileHelpIsOpen(t *testing.T) {
 	zone.NewGlobal()
+	zone.SetEnabled(false)
 	cfg, err := config.ParseConfig(config.Location{
 		ConfigFlag:       "../config/testdata/test-config.yml",
 		SkipGlobalConfig: true,
 	})
 	require.NoError(t, err)
 
-	ctx := &context.ProgramContext{Config: &cfg, View: config.IssuesView}
+	ctx := &context.ProgramContext{
+		Config:       &cfg,
+		ScreenWidth:  200,
+		ScreenHeight: 40,
+		View:         config.PRsView,
+		StartTask:    func(task context.Task) tea.Cmd { return nil },
+	}
 	ctx.Theme = theme.ParseTheme(ctx.Config)
 	ctx.Styles = context.InitStyles(ctx.Theme)
 
-	sidebarModel := sidebar.NewModel()
-	sidebarModel.UpdateProgramContext(ctx)
-
+	prSection := prssection.NewModel(0, ctx,
+		config.PrsSectionConfig{Title: "Test", Filters: "is:open"}, time.Now(), time.Now())
 	m := Model{
-		ctx:          ctx,
-		keys:         keys.Keys,
-		footer:       footer.NewModel(ctx),
-		prView:       prview.NewModel(ctx),
-		issueSidebar: issueview.NewModel(ctx),
-		sidebar:      sidebarModel,
-		tabs:         tabs.NewModel(ctx),
+		ctx:              ctx,
+		keys:             keys.Keys,
+		prs:              []section.Section{&prSection},
+		sidebar:          sidebar.NewModel(),
+		footer:           footer.NewModel(ctx),
+		tabs:             tabs.NewModel(ctx),
+		prView:           prview.NewModel(ctx),
+		issueSidebar:     issueview.NewModel(ctx),
+		branchSidebar:    branchsidebar.NewModel(ctx),
+		notificationView: notificationview.NewModel(ctx),
 	}
-	press := func(text string) {
-		m.Update(tea.KeyPressMsg{Code: rune(text[0]), Text: text})
+	m.sidebar.IsOpen = false
+	m.footer.SetWidth(ctx.ScreenWidth)
+	m.syncMainContentDimensions()
+	m.syncProgramContext()
+
+	pressKey := func(msg tea.KeyPressMsg) {
+		m.Update(msg)
+		require.Equal(t, ctx.ScreenHeight, lipgloss.Height(m.View().Content),
+			"view must fill the screen exactly after pressing %q", msg.String())
 	}
+	press := func(text string) { pressKey(tea.KeyPressMsg{Code: rune(text[0]), Text: text}) }
 
 	press("/")
 	require.False(t, m.footer.IsSearchFocused(), "help is closed")
+	pressKey(tea.KeyPressMsg{Code: tea.KeyEscape}) // leave the section search
 
 	press("?")
 	press("/")

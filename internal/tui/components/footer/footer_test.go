@@ -87,7 +87,7 @@ func TestUpdateSearch_EnterKeepsQueryEscClearsIt(t *testing.T) {
 	m.StartSearch()
 	m.UpdateSearch(tea.KeyPressMsg{Code: tea.KeyEscape})
 	require.False(t, m.IsSearchFocused())
-	require.NotContains(t, ansi.Strip(m.View()), "search keys", "search line is gone")
+	require.NotContains(t, ansi.Strip(m.View()), "/ appr", "search line is gone")
 }
 
 func TestToggleHelp_ClearsSearch(t *testing.T) {

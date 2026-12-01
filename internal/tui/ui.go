@@ -217,6 +217,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.footer.IsSearchFocused() {
 			cmd = m.footer.UpdateSearch(msg)
 			m.syncMainContentDimensions()
+			m.syncProgramContext()
 			return m, cmd
 		}
 
@@ -369,6 +370,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.footer.ShowAll {
 				cmd = m.footer.StartSearch()
 				m.syncMainContentDimensions()
+				m.syncProgramContext()
 				return m, cmd
 			}
 			if currSection != nil {

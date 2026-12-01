@@ -42,7 +42,6 @@ func NewModel(ctx *context.ProgramContext) Model {
 	r := ""
 	ti := textinput.New()
 	ti.Prompt = "/ "
-	ti.Placeholder = "search keys"
 	ti.SetStyles(helpSearchStyles(ctx))
 	return Model{
 		ctx:          ctx,
