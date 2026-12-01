@@ -98,12 +98,12 @@ func (m *Model[T]) Update(msg tea.KeyMsg) (tea.Cmd, *T) {
 			return nil, &v
 		}
 		return nil, nil
-	case "up", "ctrl+p", "ctrl+k":
+	case "up", "ctrl+p", "ctrl+k", "shift+tab":
 		if m.selected > 0 {
 			m.selected--
 		}
 		return nil, nil
-	case "down", "ctrl+n", "ctrl+j":
+	case "down", "ctrl+n", "ctrl+j", "tab":
 		if m.selected < len(m.filtered)-1 {
 			m.selected++
 		}
@@ -151,7 +151,7 @@ func (m *Model[T]) View() string {
 	key := lipgloss.NewStyle().Foreground(m.ctx.Theme.SecondaryText)
 	help := key.Render("enter") + faint.Render(" select   ") +
 		key.Render("esc") + faint.Render(" cancel   ") +
-		key.Render("↑/↓") + faint.Render(" move")
+		key.Render("↑/↓/tab") + faint.Render(" move")
 	lines = append(lines, divider, help)
 
 	return s.PopupStyle.Padding(0, 1).Width(width + 4).Render(strings.Join(lines, "\n"))

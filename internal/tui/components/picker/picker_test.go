@@ -72,3 +72,12 @@ func TestPicker_EscAndNoMatchReturnNothing(t *testing.T) {
 	require.Nil(t, got)
 	require.False(t, m.IsOpen())
 }
+
+func TestPicker_TabAndShiftTabMove(t *testing.T) {
+	m := openPicker(t, "refresh", "toggle preview", "approve")
+	m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	_, got := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	require.Equal(t, "toggle preview", *got)
+}
