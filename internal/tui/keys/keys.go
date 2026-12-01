@@ -223,8 +223,8 @@ var Keys = &KeyMap{
 		key.WithHelp("ctrl+o", "switch repo"),
 	),
 	CommandPalette: key.NewBinding(
-		key.WithKeys("ctrl+k"),
-		key.WithHelp("ctrl+k", "command palette"),
+		key.WithKeys("ctrl+p"),
+		key.WithHelp("ctrl+p", "command palette"),
 	),
 	CopyUrl: key.NewBinding(
 		key.WithKeys("Y"),

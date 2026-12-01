@@ -789,7 +789,7 @@ func TestCommandPalette_RunsChosenCommand(t *testing.T) {
 		}
 	}
 
-	m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	m.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	require.True(t, m.commandPalette.IsOpen())
 	for _, r := range "toggle preview" {
 		m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
