@@ -627,10 +627,11 @@ func (m *Model) EnrichCurrRow() tea.Cmd {
 		return nil
 	}
 	url := m.pr.Data.Primary.Url
+	sectionId := m.sectionId
 	return func() tea.Msg {
 		d, err := data.FetchPullRequest(url)
 		return EnrichedPrMsg{
-			Id:   m.sectionId,
+			Id:   sectionId,
 			Type: prssection.SectionType,
 			Data: d,
 			Err:  err,
