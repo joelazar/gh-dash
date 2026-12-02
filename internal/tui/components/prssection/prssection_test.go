@@ -2,15 +2,18 @@ package prssection
 
 import (
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/require"
 
+	"github.com/dlvhdr/gh-dash/v4/internal/config"
 	"github.com/dlvhdr/gh-dash/v4/internal/data"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/prompt"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/prrow"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/section"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/context"
+	"github.com/dlvhdr/gh-dash/v4/internal/tui/theme"
 )
 
 // newTestModel creates a minimal Model with the prompt confirmation box
@@ -129,4 +132,42 @@ func TestConfirmation_AllActions(t *testing.T) {
 				"explicit y should confirm for action %q", action)
 		})
 	}
+}
+
+func TestEnrichPR_RefreshesPrimaryFields(t *testing.T) {
+	cfg, err := config.ParseConfig(config.Location{
+		ConfigFlag:       "../../../config/testdata/test-config.yml",
+		SkipGlobalConfig: true,
+	})
+	require.NoError(t, err)
+	thm := theme.ParseTheme(&cfg)
+	ctx := &context.ProgramContext{
+		Config:    &cfg,
+		Theme:     thm,
+		Styles:    context.InitStyles(thm),
+		StartTask: func(task context.Task) tea.Cmd { return nil },
+	}
+	m := NewModel(0, ctx, config.PrsSectionConfig{Title: "Test"}, time.Now(), time.Now())
+	other := &data.PullRequestData{Number: 42, Url: "https://github.com/o/other/pull/42"}
+	m.Prs = []prrow.Data{
+		{Primary: &data.PullRequestData{
+			Number:           42,
+			Url:              "https://github.com/o/r/pull/42",
+			ReviewDecision:   "REVIEW_REQUIRED",
+			MergeStateStatus: "CLEAN",
+		}},
+		{Primary: other},
+	}
+
+	m.EnrichPR(data.EnrichedPullRequestData{
+		Number:         42,
+		Url:            "https://github.com/o/r/pull/42",
+		ReviewDecision: "APPROVED",
+	})
+
+	require.Equal(t, "APPROVED", m.Prs[0].Primary.ReviewDecision)
+	require.Equal(t, data.MergeStateStatus("CLEAN"), m.Prs[0].Primary.MergeStateStatus)
+	require.True(t, m.Prs[0].IsEnriched)
+	require.False(t, m.Prs[1].IsEnriched, "PR with same number in another repo must be untouched")
+	require.Empty(t, other.ReviewDecision)
 }

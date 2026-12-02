@@ -232,13 +232,27 @@ func (m *Model) Update(msg tea.Msg) (section.Section, tea.Cmd) {
 
 func (m *Model) EnrichPR(data data.EnrichedPullRequestData) {
 	for i, currPr := range m.Prs {
-		if currPr.Primary.Number != data.Number {
+		if currPr.Primary.Url != data.Url {
 			continue
 		}
+
+		// The enriched query lacks some list-only fields, so keep those from the
+		// current row. Primary is shared with the sidebar, so update it in place.
+		fresh := data.ToPullRequestData()
+		fresh.Comments = currPr.Primary.Comments
+		fresh.ReviewThreads = currPr.Primary.ReviewThreads
+		fresh.Reviews = currPr.Primary.Reviews
+		fresh.ReviewRequests = currPr.Primary.ReviewRequests
+		fresh.IsInMergeQueue = currPr.Primary.IsInMergeQueue
+		fresh.Commits = currPr.Primary.Commits
+		fresh.MergeStateStatus = currPr.Primary.MergeStateStatus
+		fresh.LinkedIssues = currPr.Primary.LinkedIssues
+		*currPr.Primary = fresh
 
 		m.Prs[i].IsEnriched = true
 		m.Prs[i].Enriched = data
 	}
+	m.Table.SetRows(m.BuildRows())
 }
 
 func GetSectionColumns(

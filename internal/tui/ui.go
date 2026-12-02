@@ -375,7 +375,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case key.Matches(msg, m.keys.Refresh):
 			if currSection != nil {
-				data.ClearEnrichmentCache()
 				currSection.ResetFilters()
 				currSection.ResetRows()
 				m.syncSidebar()
@@ -384,7 +383,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 		case key.Matches(msg, m.keys.RefreshAll):
-			data.ClearEnrichmentCache()
 			fetchSectionsCmds := m.fetchAllViewSections()
 			m.updateTabs()
 			cmds = append(cmds, fetchSectionsCmds)
@@ -820,6 +818,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				cmds = append(cmds, m.updateSection(msg.SectionId, msg.SectionType, msg.Msg))
 			}
 
+			if u, ok := msg.Msg.(tasks.UpdatePRMsg); ok && msg.Err == nil &&
+				msg.SectionType == prssection.SectionType {
+				cmds = append(cmds, m.refetchPR(msg.SectionId, u.PrNumber))
+			}
+
 			syncCmd := m.syncSidebar()
 			cmds = append(cmds, syncCmd)
 		}
@@ -1119,6 +1122,34 @@ type initMsg struct {
 }
 
 // Message types for notification subject fetching
+// refetchPR reloads a PR after an action so the row and sidebar show what
+// GitHub has now, not only the fields the action patched locally.
+func (m *Model) refetchPR(sectionId int, prNumber int) tea.Cmd {
+	if sectionId >= len(m.prs) {
+		return nil
+	}
+	s, ok := m.prs[sectionId].(*prssection.Model)
+	if !ok {
+		return nil
+	}
+	for _, pr := range s.Prs {
+		if pr.Primary.Number != prNumber {
+			continue
+		}
+		url := pr.Primary.Url
+		return func() tea.Msg {
+			d, err := data.FetchPullRequest(url)
+			return prview.EnrichedPrMsg{
+				Id:   sectionId,
+				Type: prssection.SectionType,
+				Data: d,
+				Err:  err,
+			}
+		}
+	}
+	return nil
+}
+
 type notificationPRFetchedMsg struct {
 	NotificationId   string
 	PR               data.EnrichedPullRequestData
@@ -2023,7 +2054,6 @@ func (m *Model) switchRepo(repo repopicker.Repo) tea.Cmd {
 		m.ctx.GHRepo = &repository.Repository{Host: host, Owner: owner, Name: name}
 		m.ctx.RepoPath = repo.Path
 	}
-	data.ClearEnrichmentCache()
 	m.initSections()
 	m.setCurrSectionId(0)
 	fetchCmd := m.fetchAllViewSections()
