@@ -370,8 +370,9 @@ func (m *Model) ResetRows() {
 }
 
 func InitSections(ctx *context.ProgramContext) []section.Section {
-	sections := make([]section.Section, len(ctx.Config.IssuesSections))
-	for i, sectionConfig := range ctx.Config.IssuesSections {
+	issuesSections := ctx.IssuesSections()
+	sections := make([]section.Section, len(issuesSections))
+	for i, sectionConfig := range issuesSections {
 		sections[i] = new(NewModel(
 			i,
 			ctx,

@@ -71,6 +71,17 @@ func (ctx *ProgramContext) PRSections() []config.PrsSectionConfig {
 	return sections
 }
 
+// IssuesSections returns the configured issue sections, minus repoOnly ones when no repo is selected.
+func (ctx *ProgramContext) IssuesSections() []config.IssuesSectionConfig {
+	var sections []config.IssuesSectionConfig
+	for _, cfg := range ctx.Config.IssuesSections {
+		if !cfg.RepoOnly || ctx.HasGHRepo() {
+			sections = append(sections, cfg)
+		}
+	}
+	return sections
+}
+
 func (ctx *ProgramContext) GetViewSectionsConfig() []config.SectionConfig {
 	var configs []config.SectionConfig
 	switch ctx.View {
@@ -91,7 +102,7 @@ func (ctx *ProgramContext) GetViewSectionsConfig() []config.SectionConfig {
 			configs = append(configs, cfg.ToSectionConfig())
 		}
 	case config.IssuesView:
-		for _, cfg := range ctx.Config.IssuesSections {
+		for _, cfg := range ctx.IssuesSections() {
 			configs = append(configs, cfg.ToSectionConfig())
 		}
 	}

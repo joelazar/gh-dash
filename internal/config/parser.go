@@ -101,6 +101,8 @@ type IssuesSectionConfig struct {
 	Filters string
 	Limit   *int               `yaml:"limit,omitempty"`
 	Layout  IssuesLayoutConfig `yaml:"layout,omitempty"`
+	// RepoOnly hides the section unless gh-dash is scoped to a repo (launched in a clone or switched with ctrl+o).
+	RepoOnly bool `yaml:"repoOnly,omitempty"`
 }
 
 type NotificationsSectionConfig struct {
